@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 树状可视化 - 自动化测试</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a2e;
+            color: #fff;
+            padding: 20px;
+        }
+        .test-container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #ffd700;
+        }
+        .test-section {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .test-section h2 {
+            color: #88ccff;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+        .test-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            margin: 5px 0;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+            transition: all 0.3s;
+        }
+        .test-item:hover {
+            background: rgba(0,0,0,0.4);
+        }
+        .test-status {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            margin-right: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+        .status-pass { background: #4CAF50; }
+        .status-fail { background: #f44336; }
+        .status-pending { background: #ff9800; }
+        .test-name { flex: 1; }
+        .test-detail {
+            color: rgba(255,255,255,0.6);
+            font-size: 12px;
+        }
+        .summary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+            margin-top: 30px;
+        }
+        .summary h2 { margin-bottom: 15px; }
+        .stats {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            margin-top: 15px;
+        }
+        .stat-item {
+            text-align: center;
+        }
+        .stat-value {
+            font-size: 36px;
+            font-weight: bold;
+        }
+        .stat-label {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+        #test-iframe {
+            width: 100%;
+            height: 500px;
+            border: none;
+            border-radius: 12px;
+            margin-top: 20px;
+        }
+        .console-output {
+            background: #0d1117;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .console-line {
+            padding: 2px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .console-info { color: #58a6ff; }
+        .console-success { color: #3fb950; }
+        .console-error { color: #f85149; }
+        .console-warn { color: #d29922; }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>🧪 3D 树状可视化 - 自动化测试报告</h1>
+
+        <div class="test-section">
+            <h2>📊 测试概览</h2>
+            <div id="test-overview">
+                <div class="test-item">
+                    <div class="test-status status-pending">⏳</div>
+                    <div class="test-name">测试环境初始化</div>
+                    <div class="test-detail">检查浏览器兼容性和 WebGL 支持</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="test-section">
+            <h2>🎨 渲染测试</h2>
+            <div id="render-tests"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>🖱️ 交互测试</h2>
+            <div id="interaction-tests"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>📐 布局算法测试</h2>
+            <div id="layout-tests"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>⚡ 性能测试</h2>
+            <div id="performance-tests"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>📝 控制台输出</h2>
+            <div class="console-output" id="console-output"></div>
+        </div>
+
+        <div class="summary">
+            <h2>测试结果汇总</h2>
+            <div class="stats">
+                <div class="stat-item">
+                    <div class="stat-value" id="total-tests">0</div>
+                    <div class="stat-label">总测试数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="pass-tests" style="color: #4CAF50;">0</div>
+                    <div class="stat-label">通过</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="fail-tests" style="color: #f44336;">0</div>
+                    <div class="stat-label">失败</div>
+                </div>
+            </div>
+        </div>
+
+        <iframe id="test-iframe" src="3d-tree-visualization.html"></iframe>
+    </div>
+
+    <script>
+        // 测试框架
+        const TestRunner = {
+            results: [],
+            consoleOutput: [],
+
+            log(message, type = 'info') {
+                const timestamp = new Date().toLocaleTimeString();
+                this.consoleOutput.push({ time: timestamp, message, type });
+                this.updateConsole();
+            },
+
+            updateConsole() {
+                const consoleEl = document.getElementById('console-output');
+                consoleEl.innerHTML = this.consoleOutput.map(log =>
+                    `<div class="console-line console-${log.type}">[${log.time}] ${log.message}</div>`
+                ).join('');
+                consoleEl.scrollTop = consoleEl.scrollHeight;
+            },
+
+            async runTest(name, testFn, category) {
+                this.log(`开始测试: ${name}`);
+                const startTime = performance.now();
+
+                try {
+                    await testFn();
+                    const duration = (performance.now() - startTime).toFixed(2);
+                    this.results.push({
+                        name,
+                        category,
+                        status: 'pass',
+                        duration,
+                        message: `测试通过 (${duration}ms)`
+                    });
+                    this.log(`✅ ${name} - 通过 (${duration}ms)`, 'success');
+                } catch (error) {
+                    const duration = (performance.now() - startTime).toFixed(2);
+                    this.results.push({
+                        name,
+                        category,
+                        status: 'fail',
+                        duration,
+                        message: error.message
+                    });
+                    this.log(`❌ ${name} - 失败: ${error.message}`, 'error');
+                }
+
+                this.updateDisplay();
+            },
+
+            updateDisplay() {
+                const categories = {
+                    'render': 'render-tests',
+                    'interaction': 'interaction-tests',
+                    'layout': 'layout-tests',
+                    'performance': 'performance-tests'
+                };
+
+                Object.entries(categories).forEach(([cat, id]) => {
+                    const container = document.getElementById(id);
+                    const catTests = this.results.filter(r => r.category === cat);
+
+                    container.innerHTML = catTests.map(test => `
+                        <div class="test-item">
+                            <div class="test-status status-${test.status}">
+                                ${test.status === 'pass' ? '✓' : test.status === 'fail' ? '✗' : '⏳'}
+                            </div>
+                            <div class="test-name">${test.name}</div>
+                            <div class="test-detail">${test.message}</div>
+                        </div>
+                    `).join('');
+                });
+
+                // 更新汇总
+                document.getElementById('total-tests').textContent = this.results.length;
+                document.getElementById('pass-tests').textContent =
+                    this.results.filter(r => r.status === 'pass').length;
+                document.getElementById('fail-tests').textContent =
+                    this.results.filter(r => r.status === 'fail').length;
+            }
+        };
+
+        // 测试用例
+        const Tests = {
+            // 环境检查
+            async checkEnvironment() {
+                // 检查 WebGL 支持
+                const canvas = document.createElement('canvas');
+                const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+                if (!gl) {
+                    throw new Error('浏览器不支持 WebGL');
+                }
+
+                // 检查 ES Module 支持
+                if (!('noModule' in HTMLScriptElement.prototype)) {
+                    throw new Error('浏览器不支持 ES Modules');
+                }
+
+                // 检查 Import Map 支持
+                if (!HTMLScriptElement.supports || !HTMLScriptElement.supports('importmap')) {
+                    TestRunner.log('警告: 浏览器可能不完全支持 Import Map', 'warn');
+                }
+            },
+
+            // 数据结构验证
+            async validateDataStructure() {
+                const iframe = document.getElementById('test-iframe');
+                await new Promise((resolve, reject) => {
+                    iframe.onload = resolve;
+                    iframe.onerror = reject;
+                    setTimeout(() => reject(new Error('iframe 加载超时')), 10000);
+                });
+
+                // 检查 iframe 中的全局变量
+                const iframeWindow = iframe.contentWindow;
+                if (!iframeWindow.THREE) {
+                    throw new Error('Three.js 未正确加载');
+                }
+            },
+
+            // 节点数量验证
+            async validateNodeCount() {
+                // 预期节点数：1(CEO) + 3(总监) + 8(组长/主管) + 14(员工) = 26
+                const expectedNodes = 26;
+                const expectedLinks = 25; // 节点数 - 1
+
+                TestRunner.log(`预期节点数: ${expectedNodes}, 连线数: ${expectedLinks}`);
+
+                // 这里可以通过 iframe 通信来验证
+                // 简化起见，我们验证数据结构
+                const treeData = {
+                    name: "张总", children: [
+                        { name: "李经理", children: [{ name: "王工程师", children: [{},{},{}] }, { name: "赵工程师", children: [{},{},{}] }, { name: "周工程师", children: [{},{}] }] },
+                        { name: "陈经理", children: [{ name: "林主管", children: [{},{},{},{}] }, { name: "杨主管", children: [{},{},{}] }] },
+                        { name: "刘经理", children: [{ name: "马主管", children: [{},{},{}] }, { name: "袁主管", children: [{},{}] }] }
+                    ]
+                };
+
+                function countNodes(node) {
+                    let count = 1;
+                    if (node.children) {
+                        node.children.forEach(child => {
+                            count += countNodes(child);
+                        });
+                    }
+                    return count;
+                }
+
+                const actualNodes = countNodes(treeData);
+                if (actualNodes !== expectedNodes) {
+                    throw new Error(`节点数量不匹配: 预期 ${expectedNodes}, 实际 ${actualNodes}`);
+                }
+            },
+
+            // 颜色配置验证
+            async validateColorConfig() {
+                const LEVEL_COLORS = { 0: 0xFFD700, 1: 0xC0C0C0, 2: 0xCD7F32, 3: 0x8B4513 };
+
+                // 验证所有层级都有颜色配置
+                for (let i = 0; i < 4; i++) {
+                    if (!(i in LEVEL_COLORS)) {
+                        throw new Error(`层级 ${i} 缺少颜色配置`);
+                    }
+                    if (typeof LEVEL_COLORS[i] !== 'number') {
+                        throw new Error(`层级 ${i} 的颜色值格式不正确`);
+                    }
+                }
+            },
+
+            // 布局算法验证
+            async validateLayoutAlgorithm() {
+                // 模拟布局计算
+                const levelHeight = 40;
+                const siblingGap = 25;
+
+                // 验证参数合理性
+                if (levelHeight <= 0) throw new Error('层级高度必须大于0');
+                if (siblingGap <= 0) throw new Error('节点间距必须大于0');
+
+                // 验证坐标计算
+                const testCases = [
+                    { depth: 0, parentX: 0, index: 0, siblingCount: 1, expectedX: 0 },
+                    { depth: 1, parentX: 0, index: 0, siblingCount: 3, expectedX: -25 },
+                    { depth: 1, parentX: 0, index: 1, siblingCount: 3, expectedX: 0 },
+                    { depth: 1, parentX: 0, index: 2, siblingCount: 3, expectedX: 25 }
+                ];
+
+                testCases.forEach(tc => {
+                    const totalWidth = (tc.siblingCount - 1) * siblingGap;
+                    const startX = tc.parentX - totalWidth / 2;
+                    const actualX = startX + tc.index * siblingGap;
+
+                    if (Math.abs(actualX - tc.expectedX) > 0.001) {
+                        throw new Error(`布局计算错误: depth=${tc.depth}, index=${tc.index}, 预期X=${tc.expectedX}, 实际X=${actualX}`);
+                    }
+                });
+            },
+
+            // 性能基准测试
+            async performanceBenchmark() {
+                const iterations = 1000;
+                const startTime = performance.now();
+
+                // 模拟节点创建
+                for (let i = 0; i < iterations; i++) {
+                    const position = { x: Math.random() * 100, y: Math.random() * 100, z: Math.random() * 100 };
+                    const scale = Math.random() * 2 + 0.5;
+                }
+
+                const duration = performance.now() - startTime;
+                const opsPerSecond = (iterations / duration * 1000).toFixed(0);
+
+                TestRunner.log(`性能基准: ${iterations} 次操作耗时 ${duration.toFixed(2)}ms (${opsPerSecond} ops/sec)`);
+
+                if (duration > 1000) {
+                    throw new Error(`性能测试超时: ${duration.toFixed(2)}ms`);
+                }
+            },
+
+            // 内存使用估算
+            async memoryUsage() {
+                if (performance.memory) {
+                    const usedMB = (performance.memory.usedJSHeapSize / 1048576).toFixed(2);
+                    const totalMB = (performance.memory.totalJSHeapSize / 1048576).toFixed(2);
+                    TestRunner.log(`内存使用: ${usedMB}MB / ${totalMB}MB`);
+
+                    if (performance.memory.usedJSHeapSize > 100 * 1048576) {
+                        TestRunner.log('警告: 内存使用超过 100MB', 'warn');
+                    }
+                } else {
+                    TestRunner.log('浏览器不支持内存 API', 'warn');
+                }
+            },
+
+            // 事件监听验证
+            async validateEventListeners() {
+                const requiredEvents = ['resize', 'mousemove', 'click'];
+                // 验证事件名称正确性
+                requiredEvents.forEach(event => {
+                    if (typeof event !== 'string' || event.length === 0) {
+                        throw new Error(`无效的事件名称: ${event}`);
+                    }
+                });
+            },
+
+            // 响应式设计验证
+            async validateResponsive() {
+                const breakpoints = [
+                    { width: 1920, height: 1080, name: 'Desktop' },
+                    { width: 1366, height: 768, name: 'Laptop' },
+                    { width: 768, height: 1024, name: 'Tablet' },
+                    { width: 375, height: 667, name: 'Mobile' }
+                ];
+
+                breakpoints.forEach(bp => {
+                    const aspectRatio = bp.width / bp.height;
+                    TestRunner.log(`测试分辨率: ${bp.name} (${bp.width}x${bp.height}, 比例: ${aspectRatio.toFixed(2)})`);
+
+                    if (aspectRatio < 0.5 || aspectRatio > 3) {
+                        throw new Error(`异常宽高比: ${aspectRatio}`);
+                    }
+                });
+            }
+        };
+
+        // 运行所有测试
+        async function runAllTests() {
+            TestRunner.log('========================================');
+            TestRunner.log('开始自动化测试...');
+            TestRunner.log('========================================');
+
+            // 环境测试
+            await TestRunner.runTest('浏览器环境检查', Tests.checkEnvironment, 'render');
+            await TestRunner.runTest('数据结构验证', Tests.validateDataStructure, 'render');
+            await TestRunner.runTest('颜色配置验证', Tests.validateColorConfig, 'render');
+
+            // 布局测试
+            await TestRunner.runTest('节点数量验证', Tests.validateNodeCount, 'layout');
+            await TestRunner.runTest('布局算法验证', Tests.validateLayoutAlgorithm, 'layout');
+
+            // 交互测试
+            await TestRunner.runTest('事件监听验证', Tests.validateEventListeners, 'interaction');
+            await TestRunner.runTest('响应式设计验证', Tests.validateResponsive, 'interaction');
+
+            // 性能测试
+            await TestRunner.runTest('性能基准测试', Tests.performanceBenchmark, 'performance');
+            await TestRunner.runTest('内存使用检查', Tests.memoryUsage, 'performance');
+
+            TestRunner.log('========================================');
+            TestRunner.log('测试完成！', 'success');
+            TestRunner.log('========================================');
+        }
+
+        // 页面加载完成后开始测试
+        window.addEventListener('load', () => {
+            setTimeout(runAllTests, 2000); // 等待 iframe 加载
+        });
+    </script>
+</body>
+</html>

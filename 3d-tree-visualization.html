@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 树状结构数据可视化 - Three.js</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+        }
+        #canvas-container { width: 100vw; height: 100vh; position: relative; }
+        .title {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            color: #fff; font-size: 24px; font-weight: 300;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.5);
+            pointer-events: none; z-index: 10;
+        }
+        .hint {
+            position: absolute; bottom: 20px; left: 20px;
+            color: rgba(255, 255, 255, 0.7); font-size: 14px;
+            pointer-events: none; z-index: 10; line-height: 1.8;
+        }
+        #tooltip {
+            position: absolute; background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px; padding: 16px 20px; color: #fff; font-size: 14px;
+            pointer-events: none; opacity: 0;
+            transition: opacity 0.3s ease, transform 0.2s ease;
+            z-index: 100; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            min-width: 200px; transform: translateY(10px);
+        }
+        #tooltip.visible { opacity: 1; transform: translateY(0); }
+        #tooltip .tooltip-title {
+            font-size: 16px; font-weight: 600; color: #ffd700;
+            margin-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            padding-bottom: 8px;
+        }
+        #tooltip .tooltip-info { display: flex; flex-direction: column; gap: 6px; }
+        #tooltip .tooltip-row { display: flex; justify-content: space-between; align-items: center; }
+        #tooltip .tooltip-label { color: rgba(255, 255, 255, 0.6); font-size: 12px; }
+        #tooltip .tooltip-value { color: #fff; font-weight: 500; }
+        .loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: #fff; font-size: 18px; z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container">
+        <h1 class="title">🏢 公司组织架构 3D 可视化</h1>
+        <div class="hint">
+            🖱️ 左键旋转 | 🖱️ 右键平移 | 🖱️ 滚轮缩放<br>
+            👆 悬停查看详情 | 👆 点击聚焦节点
+        </div>
+        <div class="loading" id="loading">加载中...</div>
+    </div>
+
+    <div id="tooltip">
+        <div class="tooltip-title" id="tooltip-name"></div>
+        <div class="tooltip-info">
+            <div class="tooltip-row"><span class="tooltip-label">职位</span><span class="tooltip-value" id="tooltip-role"></span></div>
+            <div class="tooltip-row"><span class="tooltip-label">层级</span><span class="tooltip-value" id="tooltip-level"></span></div>
+            <div class="tooltip-row"><span class="tooltip-label">团队规模</span><span class="tooltip-value" id="tooltip-size"></span></div>
+        </div>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        let scene, camera, renderer, controls;
+        let nodes = [], links = [];
+        let raycaster, mouse, hoveredNode = null, tooltip, cameraTarget = null;
+
+        const LEVEL_COLORS = { 0: 0xFFD700, 1: 0xC0C0C0, 2: 0xCD7F32, 3: 0x8B4513 };
+        const LEVEL_EMISSIVE = { 0: 0x332200, 1: 0x222222, 2: 0x2a1a0a, 3: 0x1a0f05 };
+
+        const treeData = {
+            name: "张总", role: "CEO", size: 100,
+            children: [
+                {
+                    name: "李经理", role: "技术总监", size: 80,
+                    children: [
+                        {
+                            name: "王工程师", role: "前端组长", size: 50,
+                            children: [
+                                { name: "小刘", role: "前端开发", size: 30 },
+                                { name: "小陈", role: "前端开发", size: 30 },
+                                { name: "小张", role: "UI设计师", size: 25 }
+                            ]
+                        },
+                        {
+                            name: "赵工程师", role: "后端组长", size: 50,
+                            children: [
+                                { name: "小孙", role: "后端开发", size: 30 },
+                                { name: "小钱", role: "后端开发", size: 30 },
+                                { name: "小李", role: "数据库工程师", size: 35 }
+                            ]
+                        },
+                        {
+                            name: "周工程师", role: "测试组长", size: 45,
+                            children: [
+                                { name: "小吴", role: "测试工程师", size: 28 },
+                                { name: "小郑", role: "测试工程师", size: 28 }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    name: "陈经理", role: "市场总监", size: 75,
+                    children: [
+                        {
+                            name: "林主管", role: "销售主管", size: 55,
+                            children: [
+                                { name: "小黄", role: "销售代表", size: 32 },
+                                { name: "小何", role: "销售代表", size: 32 },
+                                { name: "小许", role: "销售代表", size: 32 },
+                                { name: "小徐", role: "客户经理", size: 35 }
+                            ]
+                        },
+                        {
+                            name: "杨主管", role: "市场主管", size: 50,
+                            children: [
+                                { name: "小朱", role: "市场专员", size: 28 },
+                                { name: "小秦", role: "品牌专员", size: 28 },
+                                { name: "小尤", role: "活动策划", size: 30 }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    name: "刘经理", role: "财务总监", size: 70,
+                    children: [
+                        {
+                            name: "马主管", role: "会计主管", size: 50,
+                            children: [
+                                { name: "小施", role: "会计师", size: 32 },
+                                { name: "小孔", role: "出纳", size: 28 },
+                                { name: "小曹", role: "财务分析师", size: 35 }
+                            ]
+                        },
+                        {
+                            name: "袁主管", role: "审计主管", size: 45,
+                            children: [
+                                { name: "小邓", role: "审计员", size: 30 },
+                                { name: "小彭", role: "审计员", size: 30 }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+            tooltip = document.getElementById('tooltip');
+
+            // 创建场景 - 使用深色背景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+            scene.fog = new THREE.Fog(0x0a0a1a, 100, 500);
+
+            // 创建相机
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 80, 150);
+
+            // 创建渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // 添加控制器
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 20;
+            controls.maxDistance = 300;
+            controls.maxPolarAngle = Math.PI / 2;
+
+            // 添加光源
+            setupLighting();
+
+            // 计算树状布局并创建节点
+            const layoutData = calculateTreeLayout(treeData);
+            createTreeVisualization(layoutData);
+
+            // 初始化射线检测
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            // 添加事件监听
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('mousemove', onMouseMove);
+            window.addEventListener('click', onClick);
+
+            // 隐藏加载提示
+            document.getElementById('loading').style.display = 'none';
+
+            // 开始动画循环
+            animate();
+        }
+
+        function setupLighting() {
+            // 环境光 - 提供基础照明
+            const ambientLight = new THREE.AmbientLight(0x404080, 0.5);
+            scene.add(ambientLight);
+
+            // 主光源 - 产生阴影
+            const mainLight = new THREE.DirectionalLight(0xffffff, 1);
+            mainLight.position.set(50, 100, 50);
+            mainLight.castShadow = true;
+            mainLight.shadow.mapSize.width = 2048;
+            mainLight.shadow.mapSize.height = 2048;
+            scene.add(mainLight);
+
+            // 补光 - 增加立体感
+            const fillLight = new THREE.DirectionalLight(0x8080ff, 0.3);
+            fillLight.position.set(-50, 50, -50);
+            scene.add(fillLight);
+
+            // 点光源 - 营造氛围
+            const pointLight = new THREE.PointLight(0xffd700, 0.5, 200);
+            pointLight.position.set(0, 50, 0);
+            scene.add(pointLight);
+        }
+
+        // ============================================
+        // 树状布局算法 - 将2D树形坐标转换为3D空间
+        // ============================================
+        function calculateTreeLayout(data) {
+            const nodes = [];
+            const links = [];
+            let nodeId = 0;
+
+            // 布局参数
+            const levelHeight = 40; // 每层之间的高度差
+            const siblingGap = 25;  // 兄弟节点之间的水平间距
+
+            // 递归计算每个节点的位置
+            function traverse(node, depth, parentX, index, siblingCount) {
+                const id = nodeId++;
+
+                // 计算水平位置：
+                // 如果是根节点，x=0
+                // 如果是子节点，根据在兄弟中的位置计算偏移
+                let x;
+                if (depth === 0) {
+                    x = 0;
+                } else {
+                    // 计算相对父节点的偏移
+                    const totalWidth = (siblingCount - 1) * siblingGap;
+                    const startX = parentX - totalWidth / 2;
+                    x = startX + index * siblingGap;
+                }
+
+                // 3D坐标映射：
+                // x -> x (水平方向)
+                // depth -> y (垂直高度，表示层级)
+                // 0 -> z (深度方向，可以添加一些随机性增加立体感)
+                const position = new THREE.Vector3(
+                    x,
+                    -depth * levelHeight + 60, // y轴向下为负，根节点在上方
+                    (Math.random() - 0.5) * 10 // 添加轻微的z轴随机偏移
+                );
+
+                const nodeData = {
+                    id: id,
+                    name: node.name,
+                    role: node.role,
+                    size: node.size || 30,
+                    depth: depth,
+                    position: position,
+                    children: []
+                };
+
+                nodes.push(nodeData);
+
+                // 递归处理子节点
+                if (node.children && node.children.length > 0) {
+                    const childCount = node.children.length;
+                    // 根据子节点数量动态调整间距
+                    const childGap = Math.max(siblingGap, childCount * 8);
+
+                    node.children.forEach((child, i) => {
+                        const childNode = traverse(child, depth + 1, x, i, childCount);
+                        nodeData.children.push(childNode);
+                        links.push({
+                            source: nodeData,
+                            target: childNode
+                        });
+                    });
+                }
+
+                return nodeData;
+            }
+
+            traverse(data, 0, 0, 0, 1);
+
+            return { nodes, links };
+        }
+
+        // ============================================
+        // 创建树状可视化
+        // ============================================
+        function createTreeVisualization(layoutData) {
+            // 创建节点
+            layoutData.nodes.forEach(nodeData => {
+                const nodeMesh = createNode(nodeData);
+                scene.add(nodeMesh);
+                nodes.push({
+                    mesh: nodeMesh,
+                    data: nodeData
+                });
+            });
+
+            // 创建连线
+            layoutData.links.forEach(linkData => {
+                const linkMesh = createLink(linkData.source, linkData.target);
+                scene.add(linkMesh);
+                links.push(linkMesh);
+            });
+        }
+
+        // ============================================
+        // 创建节点 - 使用组合几何体
+        // ============================================
+        function createNode(nodeData) {
+            const group = new THREE.Group();
+            group.position.copy(nodeData.position);
+
+            // 根据size计算缩放比例
+            const scale = nodeData.size / 50;
+
+            // 获取层级颜色
+            const level = Math.min(nodeData.depth, 3);
+            const color = LEVEL_COLORS[level];
+            const emissive = LEVEL_EMISSIVE[level];
+
+            // 创建材质 - 使用 MeshStandardMaterial 实现金属质感
+            const material = new THREE.MeshStandardMaterial({
+                color: color,
+                metalness: 0.7,
+                roughness: 0.3,
+                emissive: emissive,
+                emissiveIntensity: 0.2
+            });
+
+            // 组合几何体：底部圆柱 + 顶部球体
+            // 1. 底部圆柱
+            const cylinderGeometry = new THREE.CylinderGeometry(
+                3 * scale, 4 * scale, 6 * scale, 16
+            );
+            const cylinder = new THREE.Mesh(cylinderGeometry, material);
+            cylinder.position.y = -2 * scale;
+            cylinder.castShadow = true;
+            cylinder.receiveShadow = true;
+            group.add(cylinder);
+
+            // 2. 顶部球体
+            const sphereGeometry = new THREE.SphereGeometry(4 * scale, 32, 32);
+            const sphere = new THREE.Mesh(sphereGeometry, material);
+            sphere.position.y = 3 * scale;
+            sphere.castShadow = true;
+            sphere.receiveShadow = true;
+            group.add(sphere);
+
+            // 3. 添加发光环
+            const ringGeometry = new THREE.TorusGeometry(5 * scale, 0.3 * scale, 8, 32);
+            const ringMaterial = new THREE.MeshBasicMaterial({
+                color: color,
+                transparent: true,
+                opacity: 0.6
+            });
+            const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = -5 * scale;
+            group.add(ring);
+
+            // 存储原始数据用于交互
+            group.userData = {
+                isNode: true,
+                nodeData: nodeData,
+                originalColor: color,
+                originalEmissive: emissive,
+                ring: ring
+            };
+
+            return group;
+        }
+
+        // ============================================
+        // 创建连线 - 使用 CatmullRomCurve3 实现平滑曲线
+        // ============================================
+        function createLink(source, target) {
+            // 计算控制点以创建平滑曲线
+            const start = source.position.clone();
+            const end = target.position.clone();
+
+            // 添加控制点使曲线呈现自然的下垂效果
+            const mid1 = new THREE.Vector3(
+                start.x,
+                start.y - 10,
+                start.z
+            );
+            const mid2 = new THREE.Vector3(
+                end.x,
+                end.y + 10,
+                end.z
+            );
+
+            // 使用 CatmullRomCurve3 创建平滑曲线
+            const curve = new THREE.CatmullRomCurve3([
+                start,
+                mid1,
+                mid2,
+                end
+            ]);
+
+            // 创建曲线几何体
+            const tubeGeometry = new THREE.TubeGeometry(curve, 20, 0.5, 8, false);
+
+            // 半透明材质
+            const material = new THREE.MeshStandardMaterial({
+                color: 0x88ccff,
+                transparent: true,
+                opacity: 0.4,
+                emissive: 0x224466,
+                emissiveIntensity: 0.3
+            });
+
+            const tube = new THREE.Mesh(tubeGeometry, material);
+
+            return tube;
+        }
+
+        // ============================================
+        // 鼠标移动事件 - 射线检测实现悬停效果
+        // ============================================
+        function onMouseMove(event) {
+            // 计算鼠标在标准化设备坐标中的位置
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            // 更新射线
+            raycaster.setFromCamera(mouse, camera);
+
+            // 检测与节点的交集
+            const nodeMeshes = nodes.map(n => n.mesh);
+            const intersects = raycaster.intersectObjects(nodeMeshes, true);
+
+            if (intersects.length > 0) {
+                // 找到最顶层的节点组
+                let targetGroup = intersects[0].object;
+                while (targetGroup.parent && !targetGroup.userData.isNode) {
+                    targetGroup = targetGroup.parent;
+                }
+
+                if (targetGroup.userData.isNode) {
+                    const nodeInfo = nodes.find(n => n.mesh === targetGroup);
+                    if (nodeInfo && hoveredNode !== nodeInfo) {
+                        // 恢复之前悬停节点的状态
+                        if (hoveredNode) {
+                            resetNodeHighlight(hoveredNode);
+                        }
+                        // 高亮新节点
+                        hoveredNode = nodeInfo;
+                        highlightNode(nodeInfo);
+                        showTooltip(event, nodeInfo.data);
+                    }
+                }
+            } else {
+                if (hoveredNode) {
+                    resetNodeHighlight(hoveredNode);
+                    hoveredNode = null;
+                    hideTooltip();
+                }
+            }
+        }
+
+        // ============================================
+        // 节点高亮效果
+        // ============================================
+        function highlightNode(nodeInfo) {
+            const group = nodeInfo.mesh;
+            group.children.forEach(child => {
+                if (child.material && child.material.emissiveIntensity !== undefined) {
+                    child.material.emissiveIntensity = 0.8;
+                }
+            });
+
+            // 放大效果
+            group.scale.setScalar(1.2);
+
+            // 发光环动画
+            if (group.userData.ring) {
+                group.userData.ring.material.opacity = 1;
+            }
+        }
+
+        function resetNodeHighlight(nodeInfo) {
+            const group = nodeInfo.mesh;
+            group.children.forEach(child => {
+                if (child.material && child.material.emissiveIntensity !== undefined) {
+                    child.material.emissiveIntensity = 0.2;
+                }
+            });
+
+            // 恢复原始大小
+            group.scale.setScalar(1);
+
+            // 恢复发光环
+            if (group.userData.ring) {
+                group.userData.ring.material.opacity = 0.6;
+            }
+        }
+
+        // ============================================
+        // Tooltip 显示/隐藏
+        // ============================================
+        function showTooltip(event, data) {
+            document.getElementById('tooltip-name').textContent = data.name;
+            document.getElementById('tooltip-role').textContent = data.role;
+            document.getElementById('tooltip-level').textContent = `第 ${data.depth + 1} 层`;
+            document.getElementById('tooltip-size').textContent = data.size;
+
+            tooltip.style.left = (event.clientX + 15) + 'px';
+            tooltip.style.top = (event.clientY + 15) + 'px';
+            tooltip.classList.add('visible');
+        }
+
+        function hideTooltip() {
+            tooltip.classList.remove('visible');
+        }
+
+        // ============================================
+        // 点击事件 - 相机平滑过渡到节点正面
+        // ============================================
+        function onClick(event) {
+            if (hoveredNode) {
+                focusOnNode(hoveredNode);
+            }
+        }
+
+        function focusOnNode(nodeInfo) {
+            const targetPosition = nodeInfo.data.position.clone();
+            const offset = new THREE.Vector3(30, 20, 50);
+            const cameraEndPos = targetPosition.clone().add(offset);
+
+            cameraTarget = {
+                position: cameraEndPos,
+                lookAt: targetPosition
+            };
+        }
+
+        // ============================================
+        // 相机平滑移动动画
+        // ============================================
+        function updateCameraTransition() {
+            if (cameraTarget) {
+                const speed = 0.05;
+                camera.position.lerp(cameraTarget.position, speed);
+                controls.target.lerp(cameraTarget.lookAt, speed);
+
+                // 检查是否接近目标
+                if (camera.position.distanceTo(cameraTarget.position) < 1) {
+                    cameraTarget = null;
+                }
+            }
+        }
+
+        // ============================================
+        // 窗口大小调整
+        // ============================================
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ============================================
+        // 动画循环
+        // ============================================
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 更新控制器
+            controls.update();
+
+            // 更新相机过渡
+            updateCameraTransition();
+
+            // 节点旋转动画
+            nodes.forEach((node, index) => {
+                if (node.mesh.userData.ring) {
+                    node.mesh.userData.ring.rotation.z += 0.01;
+                }
+            });
+
+            // 渲染场景
+            renderer.render(scene, camera);
+        }
+
+        // 启动应用
+        init();
+    </script>
+</body>
+</html>
